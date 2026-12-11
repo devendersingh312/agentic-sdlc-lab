@@ -1,0 +1,31 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.AspNetCore.Identity.EntityFrameworkCore" Version="10.0.12" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.SqlServer" Version="10.0.12" />
+    <PackageReference Include="Microsoft.Data.SqlClient" Version="6.1.8" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Design" Version="10.0.12" PrivateAssets="all" />
+  </ItemGroup>
+  <ItemGroup>
+    <Content Update="appsettings.Development.json;appsettings.Development.example.json"
+             CopyToOutputDirectory="Never" CopyToPublishDirectory="Never" />
+  </ItemGroup>
+  <Target Name="PublishWebClient" AfterTargets="ComputeFilesToPublish">
+    <PropertyGroup>
+      <WebClientDist>$(MSBuildProjectDirectory)/../DocFlow.Web/dist</WebClientDist>
+    </PropertyGroup>
+    <Error Condition="!Exists('$(WebClientDist)/index.html')"
+           Text="Build the web client before publishing: npm --prefix src/DocFlow.Web run build" />
+    <ItemGroup>
+      <WebClientFiles Include="$(WebClientDist)/**/*" />
+      <ResolvedFileToPublish Include="@(WebClientFiles)">
+        <RelativePath>wwwroot/%(WebClientFiles.RecursiveDir)%(WebClientFiles.Filename)%(WebClientFiles.Extension)</RelativePath>
+        <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+      </ResolvedFileToPublish>
+    </ItemGroup>
+  </Target>
+</Project>

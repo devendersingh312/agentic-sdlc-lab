@@ -1,0 +1,12 @@
+.git
+.env*
+**/appsettings.Development.json
+**/bin
+**/obj
+**/node_modules
+**/dist
+**/coverage
+**/TestResults
+**/playwright-report
+**/test-results
+*.log

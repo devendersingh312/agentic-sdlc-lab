@@ -1,0 +1,330 @@
+openapi: 3.1.0
+info:
+  title: DocFlow Authentication API
+  version: 1.0.0
+  description: |
+    First-party HTTPS endpoints for the DocFlow browser client. The API and client
+    share an origin. Auth responses use Cache-Control no-store. The browser
+    handles navigation on API failures. This API uses Problem Details and
+    does not redirect. Credential submissions are limited to 8 KiB.
+    Public registration and credential-failure responses avoid account
+    existence signals. Keep submitted secrets and Identity diagnostics
+    out of responses and logs. Only the antiforgery endpoint returns the
+    antiforgery request token.
+servers:
+  - url: /
+paths:
+  /api/auth/antiforgery:
+    get:
+      operationId: getAntiforgeryToken
+      summary: Issue an antiforgery request token for the current browser state
+      description: |
+        Call before the first auth POST and after a change of identity. The
+        response sets the paired antiforgery cookie as needed. Keep the request
+        token in memory and send it as X-CSRF-Token. This call is passive and
+        does not keep a session alive.
+      security: []
+      responses:
+        '200':
+          description: Request token issued
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [requestToken]
+                properties:
+                  requestToken:
+                    type: string
+        '503':
+          $ref: '#/components/responses/RetryLater'
+  /api/auth/register:
+    post:
+      operationId: register
+      summary: Submit a self-service registration
+      security:
+        - antiforgery: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: '#/components/schemas/Credentials'
+                - type: object
+                  required: [displayName]
+                  properties:
+                    displayName:
+                      type: string
+                      description: Account name, 1–100 UTF-16 code units after trimming.
+              properties:
+                password:
+                  type: string
+                  minLength: 15
+                  maxLength: 128
+                  description: Whole-password screening applies. Spaces and pasted values are supported.
+      responses:
+        '200':
+          description: |
+            Identical acknowledgment for a valid new submission and an
+            otherwise valid duplicate. Neither case issues a session cookie,
+            reports the account state, or includes a Location header.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [message, next]
+                properties:
+                  message:
+                    const: You can continue to sign in.
+                  next:
+                    const: /sign-in
+        '400':
+          $ref: '#/components/responses/InvalidInput'
+        '413':
+          $ref: '#/components/responses/RequestTooLarge'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+        '403':
+          $ref: '#/components/responses/InvalidAntiforgery'
+        '503':
+          description: RETRY_LATER. Temporary service failure, including unavailable password screening. No account-creation claim.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /api/auth/sign-in:
+    post:
+      operationId: signIn
+      summary: Start a new authenticated session with email and password
+      security:
+        - antiforgery: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Credentials'
+      responses:
+        '204':
+          description: |
+            Session created and authentication cookie issued. Email ownership
+            verification is not required for this landing-page-only feature.
+          headers:
+            Set-Cookie:
+              $ref: '#/components/headers/AuthCookie'
+        '400':
+          $ref: '#/components/responses/InvalidInput'
+        '413':
+          $ref: '#/components/responses/RequestTooLarge'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+        '401':
+          description: |
+            INVALID_CREDENTIALS. Same public response for an unknown address and
+            a wrong password before the pause begins. Prompt the visitor to
+            check their email address and password.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '403':
+          $ref: '#/components/responses/InvalidAntiforgery'
+        '429':
+          description: |
+            SIGN_IN_PAUSED. The fifth failed check within 15 minutes starts a
+            five-minute pause for the normalized email. While paused, further
+            attempts return generic wait-and-retry guidance and leave the pause
+            end time intact. Registered and unregistered addresses follow the
+            same behavior.
+          headers:
+            Retry-After:
+              description: Seconds remaining in the pause, rounded up.
+              schema:
+                type: integer
+                minimum: 1
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '503':
+          description: RETRY_LATER. Sign-in admission or durable throttle/session state is unavailable. No authentication cookie is issued.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /api/auth/session:
+    get:
+      operationId: getCurrentSession
+      summary: Passively validate a session and read the authenticated landing data
+      description: |
+        The protected view stays hidden until a successful response. Use this
+        same read for navigation, history restoration and return to a tab.
+        It leaves both server clocks and the authentication ticket unchanged.
+      security:
+        - sessionCookie: []
+      responses:
+        '200':
+          description: Active session and minimal landing data
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [displayName]
+                properties:
+                  displayName:
+                    type: string
+        '401':
+          $ref: '#/components/responses/SignInRequired'
+        '503':
+          $ref: '#/components/responses/RetryLater'
+  /api/auth/session/activity:
+    post:
+      operationId: recordSessionActivity
+      summary: Record deliberate entry to the authenticated landing page
+      description: |
+        The UI calls this on user-initiated landing navigation or reload, never
+        for polling, prefetch or tab and history restoration. A valid request
+        moves the inactivity deadline only. It does not reissue the ticket.
+        No request body is required.
+      security:
+        - sessionCookie: []
+          antiforgery: []
+      responses:
+        '204':
+          description: Activity recorded for the active session
+        '401':
+          $ref: '#/components/responses/SignInRequired'
+        '403':
+          $ref: '#/components/responses/InvalidAntiforgery'
+        '503':
+          $ref: '#/components/responses/RetryLater'
+  /api/auth/sign-out:
+    post:
+      operationId: signOut
+      summary: Immediately invalidate the current authenticated session
+      description: |
+        Commit server-side invalidation before clearing the cookie. After 204
+        or a 401 indicating that the current session is already absent or
+        ended, the client clears and masks protected state and opens sign-in.
+        For 503 the client keeps protected content masked and offers retry.
+        No request body is required.
+      security:
+        - sessionCookie: []
+          antiforgery: []
+      responses:
+        '204':
+          description: Current session invalidated and authentication cookie cleared
+          headers:
+            Set-Cookie:
+              $ref: '#/components/headers/AuthCookie'
+        '401':
+          $ref: '#/components/responses/SignInRequired'
+        '403':
+          $ref: '#/components/responses/InvalidAntiforgery'
+        '503':
+          $ref: '#/components/responses/RetryLater'
+components:
+  securitySchemes:
+    sessionCookie:
+      type: apiKey
+      in: cookie
+      name: __Host-DocFlow.Auth
+      description: Host-only, HttpOnly, Secure, SameSite=Lax and Path=/.
+    antiforgery:
+      type: apiKey
+      in: header
+      name: X-CSRF-Token
+      description: Request token from the antiforgery endpoint, paired with its same-origin cookie.
+  headers:
+    AuthCookie:
+      description: HTTPS authentication cookie issued or cleared by ASP.NET Core.
+      schema:
+        type: string
+  schemas:
+    Credentials:
+      type: object
+      required: [email, password]
+      properties:
+        email:
+          type: string
+          description: Valid email after trimming. Both trimmed and normalized forms must fit 256 UTF-16 code units.
+        password:
+          type: string
+          minLength: 1
+          maxLength: 128
+          description: Secret supplied exactly as entered, including spaces.
+    Problem:
+      type: object
+      required: [type, title, status, code]
+      properties:
+        type:
+          type: string
+          format: uri-reference
+        title:
+          type: string
+        status:
+          type: integer
+        code:
+          type: string
+          enum:
+            - VALIDATION_FAILED
+            - INVALID_CREDENTIALS
+            - ANTIFORGERY_INVALID
+            - SIGN_IN_REQUIRED
+            - SESSION_ENDED
+            - SIGN_IN_PAUSED
+            - RETRY_LATER
+            - REQUEST_TOO_LARGE
+            - UNSUPPORTED_MEDIA_TYPE
+        detail:
+          type: string
+          description: Safe corrective or retry guidance.
+        errors:
+          type: object
+          description: Field or request-level validation messages. Never echoes submitted values.
+          additionalProperties:
+            type: array
+            items:
+              type: string
+  responses:
+    InvalidInput:
+      description: VALIDATION_FAILED. Correct the identified input or resubmit valid JSON.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    RequestTooLarge:
+      description: REQUEST_TOO_LARGE. The credential request exceeded 8 KiB.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    UnsupportedMediaType:
+      description: UNSUPPORTED_MEDIA_TYPE. Submit the credential request as application/json.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    InvalidAntiforgery:
+      description: ANTIFORGERY_INVALID. Refresh the antiforgery token and retry the requested action.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    SignInRequired:
+      description: |
+        SIGN_IN_REQUIRED for a request without a session. SESSION_ENDED when
+        a presented session is expired or unusable. Both deny protected access
+        and route to sign-in. For an ended session ask the visitor to sign in
+        again. Client session history can supply that context if the browser
+        no longer presents the cookie.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    RetryLater:
+      description: RETRY_LATER. Temporary service, admission or storage failure. No protected payload or false success.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'

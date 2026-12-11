@@ -1,0 +1,16 @@
+.env
+.env.*
+!.env.example
+/src/DocFlow.Api/appsettings.Development.json
+[Bb]in/
+[Oo]bj/
+*.user
+*.suo
+node_modules/
+dist/
+coverage/
+TestResults/
+playwright-report/
+test-results/
+*.log
+.DS_Store
