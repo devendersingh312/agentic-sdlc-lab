@@ -6,6 +6,8 @@ using Microsoft.AspNetCore.Diagnostics;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.FileProviders;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -17,15 +19,30 @@ builder.Services.AddDbContext<ApplicationDbContext>((services, options) =>
     var connectionString = configuration.GetConnectionString("DocFlow")
         ?? throw new InvalidOperationException("Configure the DocFlow database connection.");
     options.UseSqlServer(connectionString);
+    // SQL write errors can contain submitted values. The request handler logs sanitized diagnostics.
+    options.ConfigureWarnings(warnings => warnings.Ignore(CoreEventId.SaveChangesFailed));
 });
 builder.Services.AddIdentityCore<ApplicationUser>(options =>
     {
         options.User.RequireUniqueEmail = true;
         options.User.AllowedUserNameCharacters = string.Empty;
         options.Lockout.AllowedForNewUsers = false;
+        options.Password.RequiredLength = PasswordPolicy.MinimumLength;
+        options.Password.RequireDigit = false;
+        options.Password.RequireLowercase = false;
+        options.Password.RequireUppercase = false;
+        options.Password.RequireNonAlphanumeric = false;
     })
     .AddEntityFrameworkStores<ApplicationDbContext>()
     .AddSignInManager();
+builder.Services.AddSingleton<PasswordPolicy>();
+builder.Services.Replace(ServiceDescriptor.Singleton<IPasswordValidator<ApplicationUser>>(
+    services => services.GetRequiredService<PasswordPolicy>()));
+builder.Services.Configure<PasswordHasherOptions>(options =>
+{
+    options.CompatibilityMode = PasswordHasherCompatibilityMode.IdentityV3;
+    options.IterationCount = 220_000;
+});
 builder.Services.AddAuthentication(IdentityConstants.ApplicationScheme).AddIdentityCookies();
 builder.Services.AddAuthorization();
 builder.Services.ConfigureApplicationCookie(options =>
@@ -128,6 +145,7 @@ app.UseAuthentication();
 app.UseAuthorization();
 app.UseRateLimiter();
 app.MapAntiforgeryEndpoint();
+app.MapRegistrationEndpoint();
 
 var indexPath = Path.Combine(clientPath, "index.html");
 foreach (var route in new[] { "/register", "/sign-in", "/app" })

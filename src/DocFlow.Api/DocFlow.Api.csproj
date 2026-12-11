@@ -13,6 +13,10 @@
   <ItemGroup>
     <Content Update="appsettings.Development.json;appsettings.Development.example.json"
              CopyToOutputDirectory="Never" CopyToPublishDirectory="Never" />
+    <EmbeddedResource Include="Auth/PasswordScreening/passwords.sha256.bin"
+                      LogicalName="DocFlow.PasswordScreening.Digests" />
+    <None Update="Auth/PasswordScreening/LICENSE.SecLists.txt;Auth/PasswordScreening/README.md"
+          CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
   <Target Name="PublishWebClient" AfterTargets="ComputeFilesToPublish">
     <PropertyGroup>
