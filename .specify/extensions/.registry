@@ -18,6 +18,20 @@
       },
       "registered_skills": [],
       "installed_at": "2026-12-07T09:23:26.899842+00:00"
+    },
+    "github": {
+      "version": "1.0.7",
+      "source": "local",
+      "manifest_hash": "sha256:4dcbf66d2fe25924b7a2838e7441158ce0c3a6eb2f87890f95152fa44e6beb42",
+      "enabled": true,
+      "priority": 10,
+      "registered_commands": {
+        "codex": [
+          "speckit.github.taskstoissues"
+        ]
+      },
+      "registered_skills": [],
+      "installed_at": "2026-12-13T09:28:03.830293+00:00"
     }
   }
 }
