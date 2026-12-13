@@ -41,7 +41,7 @@ Use the container bootstrap account and certificate trust override only for this
 
 ## Automated checks
 
-The integration fixture reads `ConnectionStrings:DocFlow` from `src/DocFlow.Api/appsettings.Development.json`. It reuses the server and credentials and substitutes a unique `DocFlowTest_*` database name for migrations and test writes. Use credentials authorized to create and drop the isolated test databases. Set `DOCFLOW_TEST_SQL_CONNECTION_STRING` to override the local connection, for example in CI. The tests use an injected server clock for exact time boundaries. Registration uses the packaged offline blocklist. See [provenance and licensing](research.md#3-password-validation-and-compromised-password-screening).
+In CI, set `DOCFLOW_TEST_SQL_CONNECTION_STRING` to a test-capable SQL Server connection. For local runs, the fixture uses that override when set and otherwise reads `ConnectionStrings:DocFlow` from the API's ignored `src/DocFlow.Api/appsettings.Development.json`. Use credentials authorized to create and drop disposable databases. The fixture substitutes a unique `DocFlowTest_*` database name, applies the migration and runs test writes there, and deletes that database at teardown. The `DocFlow` application database stays outside integration setup, test writes, and teardown. The tests use an injected server clock for exact time boundaries. Registration uses the packaged offline blocklist. See [provenance and licensing](research.md#3-password-validation-and-compromised-password-screening).
 
 ```bash
 dotnet test DocFlow.slnx
